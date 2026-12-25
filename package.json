@@ -1,0 +1,19 @@
+{
+  "name": "lifeverse-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LIFEVERSE — Browser-based 3D multiplayer virtual world + social platform (Prototype 0.1)",
+  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @lifeverse/api --filter @lifeverse/realtime --filter @lifeverse/web dev",
+    "dev:lan": "pnpm --parallel --filter @lifeverse/api --filter @lifeverse/realtime --filter @lifeverse/web dev",
+    "dev:api": "pnpm --filter @lifeverse/api dev",
+    "dev:realtime": "pnpm --filter @lifeverse/realtime dev",
+    "dev:web": "pnpm --filter @lifeverse/web dev",
+    "build": "pnpm --filter @lifeverse/api build && pnpm --filter @lifeverse/realtime build && pnpm --filter @lifeverse/web build",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}
