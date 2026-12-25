@@ -346,8 +346,7 @@ export function App() {
         <div
           className="lv-landing-backdrop"
           style={{
-            backgroundImage:
-              "linear-gradient(135deg, rgba(6,10,24,0.72), rgba(14,22,48,0.52)), url('/frames/hero_world.jpg')",
+            backgroundImage: `linear-gradient(135deg, rgba(6,10,24,0.72), rgba(14,22,48,0.52)), url('${import.meta.env.BASE_URL}frames/hero_world.jpg')`,
             backgroundSize: "cover",
             backgroundPosition: "center",
           }}
@@ -756,7 +755,7 @@ export function App() {
                     <div
                       style={{
                         height: 74,
-                        backgroundImage: `linear-gradient(to top, rgba(7,11,24,0.85), rgba(7,11,24,0.08)), url('${poi.frame}')`,
+                        backgroundImage: `linear-gradient(to top, rgba(7,11,24,0.85), rgba(7,11,24,0.08)), url('${import.meta.env.BASE_URL}${poi.frame.replace(/^\//, "")}')`,
                         backgroundSize: "cover",
                         backgroundPosition: "center",
                       }}

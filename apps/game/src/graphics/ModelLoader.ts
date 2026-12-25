@@ -45,7 +45,8 @@ export function loadModelContainer(scene: Scene, name: BlenderModelName): Promis
   const existing = cache.get(name);
   if (existing) return existing;
 
-  const p = LoadAssetContainerAsync(`/models/${name}.glb`, scene)
+  const baseUrl = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
+  const p = LoadAssetContainerAsync(`${baseUrl}models/${name}.glb`, scene)
     .then((container) => {
       // Slightly enrich exported Blender PBR clearcoat & metallic reflections under our sky cubemap
       for (const mat of container.materials) {
