@@ -69,6 +69,7 @@ export interface PlayerSnapshot {
   grounded: boolean;
   lastSeq: number;
   vehicleId: string;
+  seatIndex: number;
   weapon: WeaponId;
   hp: number;
   maxHp: number;

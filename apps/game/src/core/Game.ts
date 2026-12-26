@@ -12,6 +12,8 @@ import {
   STUNT_RAMPS,
   TREASURE_LOCATIONS,
   VEHICLE_SPECS,
+  vehicleSeatCapacity,
+  vehicleSeatPosition,
   WEAPONS,
   getIslandHeight,
   getZoneName,
@@ -120,6 +122,7 @@ export class LifeverseGame {
   private localEmoteUntil = 0;
 
   private localVehicleId = "";
+  private localSeatIndex = -1;
   private boostEnergy = 100;
   private activeWeapon: WeaponId = "pulse";
   private ammoByWeapon: Record<WeaponId, number> = {
@@ -298,6 +301,7 @@ export class LifeverseGame {
         grounded: true,
         lastSeq: 0,
         vehicleId: "",
+        seatIndex: -1,
         weapon: "pulse",
         hp: 100,
         maxHp: 100,
@@ -358,6 +362,7 @@ export class LifeverseGame {
     }
     this.clearDynamicEntities();
     this.localVehicleId = "";
+    this.localSeatIndex = -1;
     this.parkourActive = false;
     this.parkourStartTime = 0;
   }
@@ -441,6 +446,7 @@ export class LifeverseGame {
 
   teleportTo(tx: number, tz: number, rotY = Math.PI): void {
     if (this.mode !== "playing") return;
+    if (this.localVehicleId && this.localSeatIndex > 0) return;
     const ty = Math.max(0.2, getIslandHeight(tx, tz) + 0.35);
     if (this.localVehicleId) {
       const v = this.vehicles.get(this.localVehicleId);
@@ -515,6 +521,7 @@ export class LifeverseGame {
         if (this.soloMode) {
           nearest.data.driverId = "solo";
           this.localVehicleId = nearest.data.id;
+          this.localSeatIndex = 0;
         } else {
           this.connection?.sendVehicleEnter(nearest.data.id);
         }
@@ -588,6 +595,7 @@ export class LifeverseGame {
         this.connection?.sendVehicleExit();
       }
       this.localVehicleId = "";
+      this.localSeatIndex = -1;
       this.sound.updateEngine(false, 0, false, false);
       return;
     }
@@ -596,6 +604,7 @@ export class LifeverseGame {
       if (this.soloMode) {
         nearest.data.driverId = "solo";
         this.localVehicleId = nearest.data.id;
+        this.localSeatIndex = 0;
       } else {
         this.connection?.sendVehicleEnter(nearest.data.id);
       }
@@ -738,6 +747,7 @@ export class LifeverseGame {
       };
       this.localRotY = player.rotationY;
       this.localVehicleId = player.vehicleId;
+      this.localSeatIndex = player.seatIndex;
       this.localHp = player.hp;
       this.localMaxHp = player.maxHp;
       this.localScore = player.score;
@@ -777,6 +787,7 @@ export class LifeverseGame {
     pkBest: number
   ): void {
     if (isLocal) {
+      this.localSeatIndex = player.seatIndex;
       this.parkourActive = pkActive;
       this.parkourStartTime = pkStart;
       this.parkourBestMs = pkBest > 0 ? pkBest : null;
@@ -786,6 +797,15 @@ export class LifeverseGame {
 
       if (player.vehicleId !== this.localVehicleId) {
         this.localVehicleId = player.vehicleId;
+        if (player.vehicleId && player.seatIndex === 0) {
+          const vehicle = this.vehicles.get(player.vehicleId);
+          if (vehicle) {
+            Object.assign(vehicle.localPhys, vehicle.data.position, {
+              rotationY: vehicle.data.rotationY, speed: vehicle.data.speed,
+              steerAngle: vehicle.data.steerAngle, vy: 0, airborne: vehicle.data.airborne,
+            });
+          }
+        }
         if (!player.vehicleId) {
           this.localKinematic.x = player.position.x;
           this.localKinematic.y = player.position.y;
@@ -858,7 +878,7 @@ export class LifeverseGame {
     const ent = this.vehicles.get(veh.id);
     if (!ent) return;
     ent.data = veh;
-    if (veh.id === this.localVehicleId) {
+    if (veh.id === this.localVehicleId && this.localSeatIndex === 0) {
       // Zero vehicle rubberbanding: client owns smooth driving/flying physics!
       return;
     }
@@ -878,7 +898,11 @@ export class LifeverseGame {
     let best: VehicleEntity | null = null;
     let bestDist = 5.4;
     for (const v of this.vehicles.values()) {
-      if (v.data.driverId) continue;
+      let occupied = v.data.driverId ? 1 : 0;
+      for (const [id, remote] of this.remotes) {
+        if (remote.vehicleId === v.data.id && id !== v.data.driverId) occupied++;
+      }
+      if (occupied >= vehicleSeatCapacity(v.data.kind)) continue;
       const dist = Math.hypot(
         v.visual.root.position.x - this.localKinematic.x,
         v.visual.root.position.z - this.localKinematic.z
@@ -1024,7 +1048,27 @@ export class LifeverseGame {
     let interactPrompt: string | null = null;
     let activeVehicleHud: HudTelemetry["vehicle"] = null;
 
-    if (this.localVehicleId) {
+    if (this.localVehicleId && this.localSeatIndex > 0) {
+      const veh = this.vehicles.get(this.localVehicleId);
+      if (veh) {
+        const root = veh.visual.root;
+        const seat = vehicleSeatPosition(veh.data.kind, this.localSeatIndex, root.position, root.rotation.y);
+        this.localKinematic.x = seat.x;
+        this.localKinematic.y = seat.y;
+        this.localKinematic.z = seat.z;
+        this.localRotY = root.rotation.y;
+        this.localAnim = veh.data.kind === "helicopter" ? "drive_heli" : veh.data.kind === "boat" ? "drive_boat" :
+          VEHICLE_SPECS[veh.data.kind].isBike ? "drive_bike" : "drive_car";
+        this.localVisual.root.position.set(seat.x, seat.y, seat.z);
+        this.localVisual.root.rotation.y = this.localRotY;
+        this.localVisual.updateAnimation(this.localAnim, dt, 0);
+        this.cameraSystem.updateFollow(this.localVisual.root.position, dt, { driving: true, vehicleYaw: root.rotation.y, vehicleSpeed: veh.data.speed });
+        interactPrompt = "Passenger · Press E to exit";
+        activeVehicleHud = { id: veh.data.id, name: veh.data.name, kind: veh.data.kind,
+          speedKmh: Math.round(Math.abs(veh.data.speed) * 3.6), boostEnergy: 0,
+          boosting: veh.data.boosting, drifting: veh.data.drifting, airborne: veh.data.airborne };
+      }
+    } else if (this.localVehicleId) {
       const veh = this.vehicles.get(this.localVehicleId);
       if (veh) {
         const spec = VEHICLE_SPECS[veh.data.kind];
@@ -1227,7 +1271,7 @@ export class LifeverseGame {
 
       const nearVeh = this.findNearestAvailableVehicle();
       if (nearVeh) {
-        interactPrompt = `Press E to ${nearVeh.data.kind === "boat" ? "board" : "drive"} ${nearVeh.data.name}`;
+        interactPrompt = `Press E to board ${nearVeh.data.name} · ${vehicleSeatCapacity(nearVeh.data.kind)} seats`;
       } else if (inDeepWater) {
         interactPrompt = `🌊 Swimming (Depth ${Math.max(0.5, -this.localKinematic.y).toFixed(1)}m) • Hold Space to swim up`;
       }
@@ -1285,7 +1329,7 @@ export class LifeverseGame {
     // Interpolate remote vehicles
     const vehLerp = 1 - Math.exp(-12 * dt);
     for (const v of this.vehicles.values()) {
-      if (v.data.id === this.localVehicleId) continue;
+      if (v.data.id === this.localVehicleId && this.localSeatIndex === 0) continue;
       v.visual.root.position = Vector3.Lerp(v.visual.root.position, v.targetPos, vehLerp);
       let diff = v.targetRotY - v.visual.root.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;

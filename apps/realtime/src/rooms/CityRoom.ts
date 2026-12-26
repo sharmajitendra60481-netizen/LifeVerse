@@ -8,6 +8,8 @@ import {
   SPAWN_POINTS,
   TREASURE_LOCATIONS,
   VEHICLE_SPECS,
+  vehicleSeatCapacity,
+  vehicleSeatPosition,
   WEAPONS,
   pickWorldEvent,
   sanitizeAvatarColor,
@@ -229,6 +231,7 @@ export class CityRoom extends Room<CityState> {
       const rt = this.runtimes.get(client.sessionId);
       const player = this.state.players.get(client.sessionId);
       if (!rt || !player || !payload) return;
+      if (player.vehicleId && player.seatIndex !== 0) return;
       const px = clamp(Number(payload.x), -725, 725);
       const py = clamp(Number(payload.y), -12, 160);
       const pz = clamp(Number(payload.z), -695, 695);
@@ -331,13 +334,19 @@ export class CityRoom extends Room<CityState> {
       if (player.vehicleId) return;
 
       const veh = this.state.vehicles.get(payload.vehicleId);
-      if (!veh || veh.driverId) return;
+      if (!veh) return;
 
       const dist = Math.hypot(player.x - veh.x, player.z - veh.z);
       if (dist > 7.5) return;
 
-      veh.driverId = client.sessionId;
+      const occupied = new Set<number>();
+      this.state.players.forEach((p) => { if (p.vehicleId === veh.id) occupied.add(p.seatIndex); });
+      let seat = 0;
+      while (occupied.has(seat) && seat < vehicleSeatCapacity(veh.kind as VehicleKind)) seat++;
+      if (seat >= vehicleSeatCapacity(veh.kind as VehicleKind)) return;
+      if (seat === 0) veh.driverId = client.sessionId;
       player.vehicleId = veh.id;
+      player.seatIndex = seat;
       rt.moveX = 0;
       rt.moveZ = 0;
       rt.activeEmote = "";
@@ -608,12 +617,14 @@ export class CityRoom extends Room<CityState> {
     const veh = this.state.vehicles.get(player.vehicleId);
     const vrt = this.vehicleRuntimes.get(player.vehicleId);
     if (veh) {
-      veh.driverId = "";
-      if (vrt) {
-        vrt.throttle = 0;
-        vrt.steer = 0;
-        vrt.brake = false;
-        vrt.boost = false;
+      if (veh.driverId === sessionId) {
+        veh.driverId = "";
+        if (vrt) {
+          vrt.throttle = 0;
+          vrt.steer = 0;
+          vrt.brake = false;
+          vrt.boost = false;
+        }
       }
       // Step player out to the left side of the vehicle
       const exitX = veh.x - Math.cos(veh.rotationY) * 2.2;
@@ -629,6 +640,7 @@ export class CityRoom extends Room<CityState> {
     }
 
     player.vehicleId = "";
+    player.seatIndex = -1;
     player.animation = "idle";
   }
 
@@ -815,11 +827,13 @@ export class CityRoom extends Room<CityState> {
         const veh = this.state.vehicles.get(player.vehicleId);
         if (veh) {
           const spec = VEHICLE_SPECS[veh.kind as VehicleKind];
-          player.x = veh.x;
-          player.y = veh.y + (spec?.isBike ? 0.52 : 0.45);
-          player.z = veh.z;
+          const seat = vehicleSeatPosition(veh.kind as VehicleKind, Math.max(0, player.seatIndex),
+            { x: veh.x, y: veh.y, z: veh.z }, veh.rotationY);
+          player.x = seat.x;
+          player.y = seat.y;
+          player.z = seat.z;
           player.rotationY = veh.rotationY;
-          player.animation = spec?.isBike ? "drive_bike" : "drive_car";
+          player.animation = spec?.isAircraft ? "drive_heli" : spec?.isWatercraft ? "drive_boat" : spec?.isBike ? "drive_bike" : "drive_car";
           player.grounded = true;
           rt.kinematic.x = player.x;
           rt.kinematic.y = player.y;
@@ -827,6 +841,7 @@ export class CityRoom extends Room<CityState> {
           continue;
         }
         player.vehicleId = "";
+        player.seatIndex = -1;
       }
 
       const stale = now - rt.lastInputAt > 450;

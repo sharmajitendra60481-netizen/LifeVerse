@@ -267,6 +267,46 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
 };
 
+export function vehicleSeatCapacity(kind: VehicleKind): number {
+  if (kind === "sportbike" || kind === "hoverbike") return 3;
+  if (kind === "helicopter" || kind === "boat") return 7;
+  return 4;
+}
+
+// Local coordinates relative to the vehicle origin. Seat zero is the driver.
+export function vehicleSeatOffset(kind: VehicleKind, seat: number): Vec3 {
+  if (kind === "sportbike" || kind === "hoverbike") {
+    return { x: 0, y: 0.78, z: -0.26 + seat * 0.62 };
+  }
+  if (kind === "helicopter" || kind === "boat") {
+    const heli = kind === "helicopter";
+    if (seat === 0) return heli ? { x: -0.32, y: 0.92, z: 0.72 } : { x: -0.42, y: 0.95, z: 0.16 };
+    const row = Math.floor(seat / 2);
+    return {
+      x: seat % 2 ? 0.48 : -0.48,
+      y: heli ? 0.92 : 0.95,
+      z: (heli ? 0.72 : 0.16) + row * 0.9,
+    };
+  }
+  const suv = kind === "suv";
+  return {
+    x: seat % 2 ? 0.4 : -0.4,
+    y: suv ? 0.88 : 0.56,
+    z: (suv ? -0.05 : -0.08) + (seat >= 2 ? 0.95 : 0),
+  };
+}
+
+export function vehicleSeatPosition(kind: VehicleKind, seat: number, origin: Vec3, yaw: number): Vec3 {
+  const offset = vehicleSeatOffset(kind, seat);
+  const cos = Math.cos(yaw);
+  const sin = Math.sin(yaw);
+  return {
+    x: origin.x + offset.x * cos + offset.z * sin,
+    y: origin.y + offset.y,
+    z: origin.z - offset.x * sin + offset.z * cos,
+  };
+}
+
 export interface VehicleSpawnDef {
   id: string;
   kind: VehicleKind;

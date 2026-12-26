@@ -57,6 +57,7 @@ interface RawPlayerState {
   parkourStartTime: number;
   parkourBestMs: number;
   vehicleId: string;
+  seatIndex: number;
   weapon: string;
   hp: number;
   maxHp: number;
@@ -99,6 +100,7 @@ function toPlayerSnapshot(sessionId: string, raw: RawPlayerState): PlayerSnapsho
     grounded: Boolean(raw.grounded ?? true),
     lastSeq: raw.lastSeq ?? 0,
     vehicleId: raw.vehicleId ?? "",
+    seatIndex: Number(raw.seatIndex ?? -1),
     weapon: (raw.weapon ?? "pulse") as WeaponId,
     hp: Number(raw.hp ?? 100),
     maxHp: Number(raw.maxHp ?? 100),

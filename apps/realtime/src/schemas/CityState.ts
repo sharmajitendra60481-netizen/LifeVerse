@@ -16,6 +16,7 @@ export class PlayerSchema extends Schema {
   parkourStartTime = 0;
   parkourBestMs = 0;
   vehicleId = "";
+  seatIndex = -1;
   weapon = "pulse";
   hp = 100;
   maxHp = 100;
@@ -38,6 +39,7 @@ defineTypes(PlayerSchema, {
   parkourStartTime: "number",
   parkourBestMs: "number",
   vehicleId: "string",
+  seatIndex: "number",
   weapon: "string",
   hp: "number",
   maxHp: "number",
