@@ -28,6 +28,9 @@ import type {
   AnimationState,
   CameraMode,
   ChatMessage,
+  CallSignal,
+  DirectMessage,
+  ReceivedCallSignal,
   EmoteId,
   GameEvent,
   HudTelemetry,
@@ -51,6 +54,9 @@ import { WeaponEffects } from "../systems/WeaponEffects";
 import { WorldPopulation } from "../systems/WorldPopulation";
 
 export interface LifeverseGameCallbacks {
+  onPlayerPresence?: (player: Pick<PlayerSnapshot, "sessionId" | "name">, joined: boolean, isLocal: boolean) => void;
+  onDirectMessage?: (message: DirectMessage) => void;
+  onCallSignal?: (signal: ReceivedCallSignal) => void;
   onStatus?: (status: RoomStatus) => void;
   onChatHistory?: (messages: ChatMessage[]) => void;
   onChatMessage?: (message: ChatMessage) => void;
@@ -228,15 +234,23 @@ export class LifeverseGame {
 
     const connection = new GameConnection(serverUrl, {
       onStatus: (status) => this.callbacks.onStatus?.(status),
-      onPlayerAdd: (player, isLocal) => this.handlePlayerAdd(player, isLocal),
+      onPlayerAdd: (player, isLocal) => {
+        this.handlePlayerAdd(player, isLocal);
+        this.callbacks.onPlayerPresence?.(player, true, isLocal);
+      },
       onPlayerUpdate: (player, isLocal, pkActive, pkStart, pkBest) => {
         this.handlePlayerUpdate(player, isLocal, pkActive, pkStart, pkBest);
       },
-      onPlayerRemove: (sessionId) => this.handlePlayerRemove(sessionId),
+      onPlayerRemove: (sessionId) => {
+        this.handlePlayerRemove(sessionId);
+        this.callbacks.onPlayerPresence?.({ sessionId, name: "" }, false, false);
+      },
       onVehicleAdd: (veh) => this.handleVehicleAdd(veh),
       onVehicleUpdate: (veh) => this.handleVehicleUpdate(veh),
       onVehicleRemove: (id) => this.handleVehicleRemove(id),
       onChatHistory: (messages) => this.callbacks.onChatHistory?.(messages),
+      onDirectMessage: (message) => this.callbacks.onDirectMessage?.(message),
+      onCallSignal: (signal) => this.callbacks.onCallSignal?.(signal),
       onChatMessage: (message) => {
         this.callbacks.onChatMessage?.(message);
         if (message.kind === "chat") {
@@ -338,6 +352,14 @@ export class LifeverseGame {
     this.localVehicleId = "";
     this.parkourActive = false;
     this.parkourStartTime = 0;
+  }
+
+  sendDirect(to: string, text: string): void {
+    this.connection?.sendDirect(to, text);
+  }
+
+  sendCallSignal(signal: CallSignal): void {
+    this.connection?.sendCallSignal(signal);
   }
 
   sendChat(text: string): void {

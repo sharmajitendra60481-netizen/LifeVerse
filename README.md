@@ -41,6 +41,27 @@ Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -like '*
 
 > If your phone can't load the page, allow Node.js / port `5173` on **Private networks** in Windows Defender Firewall, and make sure both devices are on the exact same Wi-Fi network (not Guest/AP-isolated Wi-Fi).
 
+## Player communication
+
+In a multiplayer city room, open **Players & calls** and select another player.
+Use the message field for a private conversation or select **Video call**.
+The other player can accept or decline. Calls include microphone and camera
+toggles and an end button. City Chat remains available for room-wide messages.
+Private messages are kept in the current browser session only.
+
+Video calls require camera and microphone permission and a browser running
+on HTTPS or localhost. A plain HTTP LAN address generally cannot access
+these devices. Both players must be in the same multiplayer room.
+
+The client defaults to a public STUN discovery service. Some networks require
+a TURN relay. You can supply an ICE server array through the
+`VITE_ICE_SERVERS` build environment variable. The value is JSON matching
+the browser's `RTCIceServer[]` format. The default does not include a TURN
+relay, so calls may fail on restrictive networks.
+
+For local testing, run `pnpm dev` and join with two browser profiles or
+devices. For separate devices, use an HTTPS deployment for camera access.
+
 ## Controls
 
 | Input | Action |

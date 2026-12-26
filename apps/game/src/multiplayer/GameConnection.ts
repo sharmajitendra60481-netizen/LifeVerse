@@ -3,6 +3,9 @@ import {
   MSG_TYPES,
   ROOM_NAMES,
   type ChatMessage,
+  type CallSignal,
+  type DirectMessage,
+  type ReceivedCallSignal,
   type EmoteId,
   type GameEvent,
   type HitReportMessage,
@@ -33,6 +36,8 @@ export interface ConnectionCallbacks {
   onVehicleRemove: (vehicleId: string) => void;
   onChatHistory: (messages: ChatMessage[]) => void;
   onChatMessage: (message: ChatMessage) => void;
+  onDirectMessage: (message: DirectMessage) => void;
+  onCallSignal: (signal: ReceivedCallSignal) => void;
   onEvent: (event: GameEvent) => void;
 }
 
@@ -207,6 +212,8 @@ export class GameConnection {
       room.onMessage(MSG_TYPES.CHAT, (message: ChatMessage) => {
         this.callbacks.onChatMessage(message);
       });
+      room.onMessage(MSG_TYPES.DIRECT_MESSAGE, (message: DirectMessage) => this.callbacks.onDirectMessage(message));
+      room.onMessage(MSG_TYPES.CALL_SIGNAL, (signal: ReceivedCallSignal) => this.callbacks.onCallSignal(signal));
       room.onMessage(MSG_TYPES.EVENT, (event: GameEvent) => {
         this.callbacks.onEvent(event);
       });
@@ -259,6 +266,12 @@ export class GameConnection {
   }
   sendChat(text: string): void {
     this.room?.send(MSG_TYPES.CHAT, { text });
+  }
+  sendDirect(to: string, text: string): void {
+    this.room?.send(MSG_TYPES.DIRECT_MESSAGE, { to, text });
+  }
+  sendCallSignal(signal: CallSignal): void {
+    this.room?.send(MSG_TYPES.CALL_SIGNAL, signal);
   }
   sendEmote(emote: EmoteId): void {
     this.room?.send(MSG_TYPES.EMOTE, { emote });

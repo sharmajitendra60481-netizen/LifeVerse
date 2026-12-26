@@ -46,6 +46,7 @@ const CAMERA_LABELS: Record<CameraMode, string> = {
   top: "Overhead",
 };
 import { ChatPanel } from "./components/ChatPanel";
+import { PlayerCommunications, type CityPlayer, type CommunicationsHandle } from "./components/PlayerCommunications";
 import { Minimap } from "./components/Minimap";
 import { MobileControls } from "./components/MobileControls";
 import { SocialHub, type SocialTab } from "./components/SocialHub";
@@ -58,7 +59,7 @@ function getDefaultRealtimeUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss" : "ws";
   // Use Vite's /ws reverse proxy when on dev port 5173 so phones & laptops on the same Wi-Fi
   // work over ONE single port (no extra firewall rule needed for port 2567).
-  if (window.location.port === "5173") {
+  if (import.meta.env.DEV || window.location.port === "5173") {
     return `${proto}://${window.location.host}/ws`;
   }
   const host = window.location.hostname || "localhost";
@@ -163,6 +164,9 @@ export function App() {
   });
 
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [cityPlayers, setCityPlayers] = useState<CityPlayer[]>([]);
+  const [localPlayerId, setLocalPlayerId] = useState("");
+  const communicationsRef = useRef<CommunicationsHandle>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -244,7 +248,24 @@ export function App() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const game = new LifeverseGame(canvas, {
-      onStatus: (next) => setStatus(next),
+      onStatus: (next) => {
+        setStatus(next);
+        if (!next.connected && !next.connecting) {
+          setCityPlayers([]);
+          setLocalPlayerId("");
+        }
+      },
+      onPlayerPresence: (player, joined, isLocal) => {
+        if (isLocal) {
+          setLocalPlayerId(player.sessionId);
+          return;
+        }
+        setCityPlayers((old) => joined
+          ? [...old.filter((p) => p.sessionId !== player.sessionId), player]
+          : old.filter((p) => p.sessionId !== player.sessionId));
+      },
+      onDirectMessage: (message) => communicationsRef.current?.receiveMessage(message),
+      onCallSignal: (signal) => communicationsRef.current?.receiveSignal(signal),
       onChatHistory: (messages) => setChatMessages(messages),
       onChatMessage: (message) => {
         setChatMessages((prev) => [...prev.slice(-(NETWORK_CONFIG.CHAT_HISTORY_LIMIT - 1)), message]);
@@ -629,8 +650,19 @@ export function App() {
           )}
 
           {/* Bottom-left Chat */}
+          {status.connected && <PlayerCommunications
+            ref={communicationsRef}
+            players={cityPlayers}
+            localId={localPlayerId}
+            sendMessage={(to, text) => gameRef.current?.sendDirect(to, text)}
+            sendSignal={(signal) => gameRef.current?.sendCallSignal(signal)}
+          />}
           <ChatPanel
             messages={chatMessages}
+            localId={localPlayerId}
+            connected={status.connected}
+            shortcutsEnabled={!menuOpen && !socialOpen && !garageOpen && !mapOpen}
+            onReply={status.connected ? (id) => communicationsRef.current?.openPlayer(id) : undefined}
             onSend={(text) => {
               gameRef.current?.sendChat(text);
               reportReward("chat_hello");

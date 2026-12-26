@@ -113,6 +113,27 @@ export interface ChatSendMessage {
   text: string;
 }
 
+export interface DirectMessage {
+  id: string;
+  senderId: string;
+  recipientId: string;
+  senderName: string;
+  text: string;
+  timestamp: number;
+}
+
+export interface CallSignal {
+  to: string;
+  callId: string;
+  kind: "offer" | "answer" | "end" | "decline";
+  sdp?: string;
+}
+
+export interface ReceivedCallSignal extends Omit<CallSignal, "to"> {
+  from: string;
+  senderName: string;
+}
+
 export interface ShootMessage {
   weapon: WeaponId;
   origin: Vec3;
@@ -234,6 +255,8 @@ export const MSG_TYPES = {
   HIT_REPORT: "hit_report",
   CHAT: "chat",
   CHAT_HISTORY: "chat_history",
+  DIRECT_MESSAGE: "direct_message",
+  CALL_SIGNAL: "call_signal",
   EMOTE: "emote",
   PING: "ping",
   PONG: "pong",

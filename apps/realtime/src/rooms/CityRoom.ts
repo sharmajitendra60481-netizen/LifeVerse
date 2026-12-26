@@ -23,6 +23,8 @@ import {
   type ActiveWorldEvent,
   type ChatMessage,
   type ChatSendMessage,
+  type CallSignal,
+  type DirectMessage,
   type EmoteId,
   type EmoteMessage,
   type GameEvent,
@@ -77,6 +79,7 @@ function makeId(prefix: string): string {
 }
 
 export class CityRoom extends Room<CityState> {
+  private lastDirectAt = new Map<string, number>();
   private runtimes = new Map<string, PlayerRuntime>();
   private vehicleRuntimes = new Map<string, VehicleRuntime>();
   private chatHistory: ChatMessage[] = [];
@@ -152,6 +155,36 @@ export class CityRoom extends Room<CityState> {
   }
 
   private registerMessageHandlers(): void {
+    this.onMessage<{ to: string; text: string }>(MSG_TYPES.DIRECT_MESSAGE, (client, payload) => {
+      const sender = this.state.players.get(client.sessionId);
+      const target = typeof payload?.to === "string"
+        ? this.clients.find((c) => c.sessionId === payload.to && c.sessionId !== client.sessionId)
+        : undefined;
+      const text = typeof payload?.text === "string" ? sanitizeChatText(payload.text).slice(0, 180) : "";
+      const now = Date.now();
+      if (!sender || !target || !text || now - (this.lastDirectAt.get(client.sessionId) ?? 0) < 400) return;
+      this.lastDirectAt.set(client.sessionId, now);
+      const message: DirectMessage = {
+        id: makeId("dm"), senderId: client.sessionId, recipientId: target.sessionId,
+        senderName: sender.name, text, timestamp: now,
+      };
+      target.send(MSG_TYPES.DIRECT_MESSAGE, message);
+      client.send(MSG_TYPES.DIRECT_MESSAGE, message);
+    });
+
+    this.onMessage<CallSignal>(MSG_TYPES.CALL_SIGNAL, (client, payload) => {
+      const sender = this.state.players.get(client.sessionId);
+      if (!sender || !payload || typeof payload.to !== "string" ||
+          typeof payload.callId !== "string" || payload.callId.length > 100 ||
+          !["offer", "answer", "end", "decline"].includes(payload.kind)) return;
+      if ((payload.kind === "offer" || payload.kind === "answer") &&
+          (typeof payload.sdp !== "string" || payload.sdp.length > 64_000)) return;
+      const target = this.clients.find((c) => c.sessionId === payload.to && c.sessionId !== client.sessionId);
+      target?.send(MSG_TYPES.CALL_SIGNAL, {
+        from: client.sessionId, senderName: sender.name, callId: payload.callId,
+        kind: payload.kind, sdp: payload.sdp,
+      });
+    });
     this.onMessage<PlayerInput>(MSG_TYPES.INPUT, (client, payload) => {
       const rt = this.runtimes.get(client.sessionId);
       const player = this.state.players.get(client.sessionId);
@@ -688,6 +721,7 @@ export class CityRoom extends Room<CityState> {
   }
 
   override onLeave(client: Client): void {
+    this.lastDirectAt.delete(client.sessionId);
     this.exitVehicle(client.sessionId);
     const player = this.state.players.get(client.sessionId);
     const name = player?.name ?? "Explorer";
