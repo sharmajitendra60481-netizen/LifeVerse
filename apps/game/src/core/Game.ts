@@ -3,6 +3,7 @@ import {
   AIRPORT_CENTER,
   DRONE_ARENA_CENTER,
   FOREST_CENTER,
+  INITIAL_VEHICLES,
   NETWORK_CONFIG,
   PARKOUR_CHECKPOINTS,
   PHYSICS_CONFIG,
@@ -14,6 +15,9 @@ import {
   WEAPONS,
   getIslandHeight,
   getZoneName,
+  pickWorldEvent,
+  sanitizeAvatarColor,
+  sanitizeDisplayName,
   stepCharacterPhysics,
   stepVehiclePhysics,
   type KinematicState,
@@ -91,6 +95,9 @@ export class LifeverseGame {
   private callbacks: LifeverseGameCallbacks;
 
   private mode: "preview" | "playing" = "preview";
+  private soloMode = false;
+  private soloName = "Explorer";
+  private soloColor = "#38BDF8";
   private localVisual: AvatarVisual | null = null;
   private localKinematic: KinematicState = {
     x: SPAWN_POINTS[0].x,
@@ -217,6 +224,7 @@ export class LifeverseGame {
   async enterWorld(serverUrl: string, options: JoinOptions): Promise<void> {
     this.sound.unlock();
     await this.leaveWorld();
+    this.soloMode = false;
 
     const connection = new GameConnection(serverUrl, {
       onStatus: (status) => this.callbacks.onStatus?.(status),
@@ -243,8 +251,84 @@ export class LifeverseGame {
     this.mode = "playing";
   }
 
+  /**
+   * Full client-side Solo / Open World mode for static hosting (e.g. GitHub Pages)
+   * or when no multiplayer server is running — spawns all 29 vehicles, boats, choppers,
+   * Dragon Boss, Parkour, Race, Treasure Hunt, and World Events right in the browser!
+   */
+  async enterSoloWorld(options: JoinOptions): Promise<void> {
+    this.sound.unlock();
+    await this.leaveWorld();
+    this.soloMode = true;
+    this.soloName = sanitizeDisplayName(options.name);
+    this.soloColor = sanitizeAvatarColor(options.color);
+
+    const sp = SPAWN_POINTS[0];
+    this.handlePlayerAdd(
+      {
+        sessionId: "solo",
+        name: this.soloName,
+        color: this.soloColor,
+        position: { x: sp.x, y: sp.y, z: sp.z },
+        rotationY: Math.PI,
+        animation: "idle",
+        emote: "",
+        grounded: true,
+        lastSeq: 0,
+        vehicleId: "",
+        weapon: "pulse",
+        hp: 100,
+        maxHp: 100,
+        score: 0,
+      },
+      true
+    );
+
+    for (const v of INITIAL_VEHICLES) {
+      const spec = VEHICLE_SPECS[v.kind];
+      const spawnY = spec.isWatercraft ? 0 : Math.max(v.y, getIslandHeight(v.x, v.z));
+      this.handleVehicleAdd({
+        id: v.id,
+        kind: v.kind,
+        name: spec.label,
+        color: v.color,
+        position: { x: v.x, y: spawnY, z: v.z },
+        rotationY: v.rotationY,
+        speed: 0,
+        steerAngle: 0,
+        boosting: false,
+        drifting: false,
+        airborne: false,
+        driverId: "",
+      });
+    }
+
+    this.callbacks.onStatus?.({
+      roomId: "SOLO",
+      connected: true,
+      connecting: false,
+      playerCount: 1,
+      maxPlayers: 1,
+      pingMs: null,
+      error: null,
+    });
+    this.callbacks.onChatHistory?.([
+      {
+        id: "solo_welcome",
+        sessionId: "system",
+        senderName: "LIFEVERSE",
+        senderColor: "#22D3EE",
+        text: `Solo Open World active! Explore 18 worlds, drive cars/bikes/boats/choppers & fight the Volcano Dragon Boss.`,
+        timestamp: Date.now(),
+        kind: "system",
+      },
+    ]);
+    this.mode = "playing";
+  }
+
   async leaveWorld(): Promise<void> {
     this.mode = "preview";
+    this.soloMode = false;
     this.sound.updateEngine(false, 0, false, false);
     if (this.connection) {
       await this.connection.disconnect();
@@ -259,6 +343,19 @@ export class LifeverseGame {
   sendChat(text: string): void {
     const trimmed = text.trim();
     if (!trimmed) return;
+    if (this.soloMode) {
+      this.callbacks.onChatMessage?.({
+        id: `solo_${Date.now()}`,
+        sessionId: "solo",
+        senderName: this.soloName,
+        senderColor: this.soloColor,
+        text: trimmed,
+        timestamp: Date.now(),
+        kind: "chat",
+      });
+      this.localVisual?.showChatBubble(trimmed, NETWORK_CONFIG.CHAT_BUBBLE_DURATION_MS);
+      return;
+    }
     this.connection?.sendChat(trimmed);
   }
 
@@ -271,7 +368,18 @@ export class LifeverseGame {
 
   resetParkour(): void {
     if (this.mode !== "playing") return;
-    this.localVehicleId = "";
+    if (this.localVehicleId) {
+      const prev = this.vehicles.get(this.localVehicleId);
+      if (prev) prev.data.driverId = "";
+      this.localVehicleId = "";
+    }
+    if (this.soloMode) {
+      const p = PARKOUR_CHECKPOINTS.startPos;
+      this.localKinematic = { x: p.x, y: p.y + 0.5, z: p.z, vy: 0, grounded: true };
+      this.parkourActive = true;
+      this.parkourStartTime = Date.now();
+      return;
+    }
     this.connection?.sendParkourReset();
   }
 
@@ -324,6 +432,29 @@ export class LifeverseGame {
 
   spawnVehicle(kind: VehicleKind, color?: string): void {
     if (this.mode !== "playing") return;
+    if (this.soloMode) {
+      const spec = VEHICLE_SPECS[kind];
+      if (!spec) return;
+      const sx = this.localKinematic.x + Math.sin(this.localRotY) * 5.2;
+      const sz = this.localKinematic.z + Math.cos(this.localRotY) * 5.2;
+      const sy = spec.isWatercraft ? 0 : Math.max(0, getIslandHeight(sx, sz) + 0.15);
+      const vid = `solo_${kind}_${Date.now().toString(36).slice(-4)}`;
+      this.handleVehicleAdd({
+        id: vid,
+        kind,
+        name: spec.label,
+        color: color ?? this.soloColor,
+        position: { x: sx, y: sy, z: sz },
+        rotationY: this.localRotY,
+        speed: 0,
+        steerAngle: 0,
+        boosting: false,
+        drifting: false,
+        airborne: false,
+        driverId: "",
+      });
+      return;
+    }
     this.connection?.sendSpawnVehicle(kind, color);
   }
 
@@ -348,7 +479,12 @@ export class LifeverseGame {
         nearest.visual.root.rotation.y = Math.PI / 2;
         this.localKinematic.x = 0;
         this.localKinematic.z = 25.5;
-        this.connection?.sendVehicleEnter(nearest.data.id);
+        if (this.soloMode) {
+          nearest.data.driverId = "solo";
+          this.localVehicleId = nearest.data.id;
+        } else {
+          this.connection?.sendVehicleEnter(nearest.data.id);
+        }
         this.sound.playEnterVehicle();
       } else {
         this.localKinematic.x = 0;
@@ -365,6 +501,12 @@ export class LifeverseGame {
   }
 
   triggerWorldEvent(): void {
+    if (this.soloMode) {
+      const evt = pickWorldEvent();
+      this.activeWorldEvent = evt;
+      this.callbacks.onEvent?.({ type: "WORLD_EVENT", event: evt });
+      return;
+    }
     this.connection?.sendTriggerWorldEvent();
   }
 
@@ -406,14 +548,24 @@ export class LifeverseGame {
     if (this.mode !== "playing") return;
     this.sound.unlock();
     if (this.localVehicleId) {
-      this.connection?.sendVehicleExit();
+      if (this.soloMode) {
+        const cur = this.vehicles.get(this.localVehicleId);
+        if (cur) cur.data.driverId = "";
+      } else {
+        this.connection?.sendVehicleExit();
+      }
       this.localVehicleId = "";
       this.sound.updateEngine(false, 0, false, false);
       return;
     }
     const nearest = this.findNearestAvailableVehicle();
     if (nearest) {
-      this.connection?.sendVehicleEnter(nearest.data.id);
+      if (this.soloMode) {
+        nearest.data.driverId = "solo";
+        this.localVehicleId = nearest.data.id;
+      } else {
+        this.connection?.sendVehicleEnter(nearest.data.id);
+      }
       this.sound.playEnterVehicle();
       this.callbacks.onVehicleDriveStart?.();
     }
@@ -764,6 +916,7 @@ export class LifeverseGame {
           this.sound.playHit(res.killed);
           if (res.killed && res.pos) {
             this.dronesDestroyed += 1;
+            if (this.soloMode) this.localScore += 100;
             this.sound.playExplosion();
             this.fx.spawnExplosion(res.pos, "#F43F5E");
             this.callbacks.onDroneKilled?.();
@@ -795,7 +948,7 @@ export class LifeverseGame {
   }
 
   private showChatBubbleFor(sessionId: string, text: string): void {
-    if (this.connection?.sessionId === sessionId && this.localVisual) {
+    if ((this.soloMode || this.connection?.sessionId === sessionId) && this.localVisual) {
       this.localVisual.showChatBubble(text, NETWORK_CONFIG.CHAT_BUBBLE_DURATION_MS);
       return;
     }
@@ -1061,6 +1214,7 @@ export class LifeverseGame {
             this.city.setActiveRaceGate(null);
             if (this.raceBestMs === null || elapsedMs < this.raceBestMs) this.raceBestMs = elapsedMs;
             this.sound.playHit(true);
+            if (this.soloMode) this.localScore += 600;
             this.connection?.sendRaceComplete(elapsedMs);
             this.callbacks.onRaceComplete?.(elapsedMs);
           } else {
@@ -1084,6 +1238,7 @@ export class LifeverseGame {
         this.city.setTreasureCollected(loc.id, true);
         this.sound.playHit(true);
         this.fx.spawnExplosion(new Vector3(loc.x, loc.y, loc.z), "#FBBF24");
+        if (this.soloMode) this.localScore += 200;
         this.connection?.sendTreasureClaim(this.collectedTreasures.size);
         this.callbacks.onTreasureFound?.(loc.label, this.collectedTreasures.size, TREASURE_LOCATIONS.length);
       }

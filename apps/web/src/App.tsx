@@ -54,6 +54,7 @@ import { getStoredToken, socialApi } from "./services/api";
 function getDefaultRealtimeUrl(): string {
   const fromEnv = import.meta.env.VITE_REALTIME_URL as string | undefined;
   if (fromEnv) return fromEnv;
+  if (window.location.hostname.endsWith("github.io")) return "";
   const proto = window.location.protocol === "https:" ? "wss" : "ws";
   // Use Vite's /ws reverse proxy when on dev port 5173 so phones & laptops on the same Wi-Fi
   // work over ONE single port (no extra firewall rule needed for port 2567).
@@ -214,6 +215,10 @@ export function App() {
 
   useEffect(() => {
     if (inWorld) return;
+    if (!serverUrl.trim()) {
+      setServerHealth("offline");
+      return;
+    }
     let cancelled = false;
     const check = async () => {
       try {
@@ -292,14 +297,27 @@ export function App() {
     setJoinError(null);
     setChatMessages([]);
 
+    const trimmedUrl = serverUrl.trim();
+    if (!trimmedUrl) {
+      await gameRef.current.enterSoloWorld({ name: cleanName, color: avatarColor });
+      setInWorld(true);
+      setMenuOpen(false);
+      setJoining(false);
+      pushToast(`Welcome to LIFEVERSE, ${cleanName}! Solo Open World ready — press E to drive/sail/fly.`);
+      return;
+    }
+
     try {
-      await gameRef.current.enterWorld(serverUrl, { name: cleanName, color: avatarColor });
+      await gameRef.current.enterWorld(trimmedUrl, { name: cleanName, color: avatarColor });
       setInWorld(true);
       setMenuOpen(false);
       pushToast(`Welcome to LIFEVERSE Open City, ${cleanName}! Press E near cars/bikes to drive.`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not reach the multiplayer server.";
-      setJoinError(`Unable to connect to ${serverUrl}. (${msg})`);
+    } catch {
+      // Seamless automatic fallback to Solo Open World so players are never blocked!
+      await gameRef.current.enterSoloWorld({ name: cleanName, color: avatarColor });
+      setInWorld(true);
+      setMenuOpen(false);
+      pushToast(`Server unreachable — launched Solo Open World! Press E to drive cars, boats & choppers.`);
     } finally {
       setJoining(false);
     }
@@ -357,8 +375,14 @@ export function App() {
                 <Sparkles size={12} /> Open City CGI Edition
               </span>
               <span className="lv-status-pill">
-                <span className={`lv-dot ${serverHealth}`} />
-                {serverHealth === "online" ? "Server Online" : serverHealth === "checking" ? "Checking…" : "Offline"}
+                <span className={`lv-dot ${serverUrl.trim() ? serverHealth : "online"}`} />
+                {!serverUrl.trim()
+                  ? "Solo Play Ready"
+                  : serverHealth === "online"
+                  ? "Server Online"
+                  : serverHealth === "checking"
+                  ? "Checking…"
+                  : "Solo Fallback"}
               </span>
             </div>
 
@@ -413,7 +437,7 @@ export function App() {
                 </>
               ) : (
                 <>
-                  <Compass size={18} /> Enter LIFEVERSE City
+                  <Compass size={18} /> {serverUrl.trim() ? "Enter LIFEVERSE City" : "Play LIFEVERSE (Solo)"}
                 </>
               )}
             </button>
@@ -427,7 +451,12 @@ export function App() {
 
             {showAdvanced && (
               <div style={{ marginTop: 8 }}>
-                <input className="lv-input" value={serverUrl} onChange={(e) => setServerUrl(e.target.value)} />
+                <input
+                  className="lv-input"
+                  placeholder="Optional multiplayer ws:// or wss:// URL (blank = Solo Mode)"
+                  value={serverUrl}
+                  onChange={(e) => setServerUrl(e.target.value)}
+                />
               </div>
             )}
           </div>
