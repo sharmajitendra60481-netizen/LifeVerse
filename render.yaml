@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: lifeverse-realtime
+    runtime: docker
+    dockerfilePath: ./Dockerfile.realtime
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0

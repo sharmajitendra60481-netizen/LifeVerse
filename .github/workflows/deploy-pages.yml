@@ -36,6 +36,8 @@ jobs:
       - name: Build LIFEVERSE Web App (Vite + Babylon.js)
         env:
           GITHUB_PAGES: "true"
+          VITE_REALTIME_URL: ${{ vars.VITE_REALTIME_URL }}
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
         run: pnpm --filter @lifeverse/web build
 
       - name: Add .nojekyll

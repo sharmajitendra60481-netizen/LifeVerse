@@ -1,0 +1,23 @@
+FROM node:24-slim
+
+WORKDIR /app
+RUN corepack enable
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages/shared-types/package.json packages/shared-types/
+COPY packages/game-config/package.json packages/game-config/
+COPY apps/realtime/package.json apps/realtime/
+
+RUN pnpm install --no-frozen-lockfile --filter @lifeverse/realtime...
+
+COPY packages/shared-types packages/shared-types
+COPY packages/game-config packages/game-config
+COPY apps/realtime apps/realtime
+
+RUN pnpm --filter @lifeverse/realtime build
+
+ENV NODE_ENV=production
+ENV HOST=0.0.0.0
+EXPOSE 2567
+
+CMD ["pnpm", "--filter", "@lifeverse/realtime", "start"]
