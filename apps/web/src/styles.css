@@ -303,6 +303,8 @@ body,
 }
 .lv-comms button:disabled { opacity: .5; cursor: default; }
 .lv-comms-toggle { margin-left: auto; }
+.lv-comms-buttons { display: flex; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+.lv-comms-buttons button:last-child { border-color: #f472b6; color: #fce7f3; }
 .lv-comms-panel {
   width: min(340px, calc(100vw - 24px));
   max-height: calc(100dvh - 150px);
@@ -355,6 +357,33 @@ body,
 }
 .lv-comms .lv-call-end { background: #76252e; }
 .lv-comms-error { color: #fda4af; margin: 0; }
+.lv-tracking-card {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  padding: 9px 12px;
+  border: 1px solid #f472b6;
+  border-radius: 12px;
+  color: #fce7f3;
+  background: #201527ed;
+  font-size: 13px;
+}
+.lv-tracking-card button {
+  border: 1px solid #a8558a;
+  border-radius: 7px;
+  background: #39233b;
+  color: inherit;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+.lv-call-actions { flex-wrap: wrap; }
 .lv-chat-reply-name {
   display: inline;
   border: 0;

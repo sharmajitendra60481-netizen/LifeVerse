@@ -54,7 +54,8 @@ import { WeaponEffects } from "../systems/WeaponEffects";
 import { WorldPopulation } from "../systems/WorldPopulation";
 
 export interface LifeverseGameCallbacks {
-  onPlayerPresence?: (player: Pick<PlayerSnapshot, "sessionId" | "name">, joined: boolean, isLocal: boolean) => void;
+  onPlayerPresence?: (player: Pick<PlayerSnapshot, "sessionId" | "name" | "position">, joined: boolean, isLocal: boolean) => void;
+  onPlayerLocation?: (sessionId: string, position: PlayerSnapshot["position"]) => void;
   onDirectMessage?: (message: DirectMessage) => void;
   onCallSignal?: (signal: ReceivedCallSignal) => void;
   onStatus?: (status: RoomStatus) => void;
@@ -89,6 +90,7 @@ interface VehicleEntity {
 }
 
 export class LifeverseGame {
+  private lastLocationUpdate = new Map<string, number>();
   private engine: Engine;
   private scene: Scene;
   private city: BuiltCity;
@@ -240,10 +242,16 @@ export class LifeverseGame {
       },
       onPlayerUpdate: (player, isLocal, pkActive, pkStart, pkBest) => {
         this.handlePlayerUpdate(player, isLocal, pkActive, pkStart, pkBest);
+        const now = Date.now();
+        if (!isLocal && now - (this.lastLocationUpdate.get(player.sessionId) ?? 0) >= 1000) {
+          this.lastLocationUpdate.set(player.sessionId, now);
+          this.callbacks.onPlayerLocation?.(player.sessionId, player.position);
+        }
       },
       onPlayerRemove: (sessionId) => {
         this.handlePlayerRemove(sessionId);
-        this.callbacks.onPlayerPresence?.({ sessionId, name: "" }, false, false);
+        this.lastLocationUpdate.delete(sessionId);
+        this.callbacks.onPlayerPresence?.({ sessionId, name: "", position: { x: 0, y: 0, z: 0 } }, false, false);
       },
       onVehicleAdd: (veh) => this.handleVehicleAdd(veh),
       onVehicleUpdate: (veh) => this.handleVehicleUpdate(veh),
@@ -356,6 +364,9 @@ export class LifeverseGame {
 
   sendDirect(to: string, text: string): void {
     this.connection?.sendDirect(to, text);
+  }
+  shareLocation(to: string): void {
+    this.connection?.shareLocation(to);
   }
 
   sendCallSignal(signal: CallSignal): void {

@@ -270,6 +270,9 @@ export class GameConnection {
   sendDirect(to: string, text: string): void {
     this.room?.send(MSG_TYPES.DIRECT_MESSAGE, { to, text });
   }
+  shareLocation(to: string): void {
+    this.room?.send(MSG_TYPES.DIRECT_MESSAGE, { to, shareLocation: true });
+  }
   sendCallSignal(signal: CallSignal): void {
     this.room?.send(MSG_TYPES.CALL_SIGNAL, signal);
   }

@@ -46,7 +46,7 @@ const CAMERA_LABELS: Record<CameraMode, string> = {
   top: "Overhead",
 };
 import { ChatPanel } from "./components/ChatPanel";
-import { PlayerCommunications, type CityPlayer, type CommunicationsHandle } from "./components/PlayerCommunications";
+import { PlayerCommunications, type CityPlayer, type CommunicationsHandle, type PlayerWaypoint } from "./components/PlayerCommunications";
 import { Minimap } from "./components/Minimap";
 import { MobileControls } from "./components/MobileControls";
 import { SocialHub, type SocialTab } from "./components/SocialHub";
@@ -165,6 +165,7 @@ export function App() {
 
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [cityPlayers, setCityPlayers] = useState<CityPlayer[]>([]);
+  const [waypoint, setWaypoint] = useState<PlayerWaypoint | null>(null);
   const [localPlayerId, setLocalPlayerId] = useState("");
   const communicationsRef = useRef<CommunicationsHandle>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -264,6 +265,9 @@ export function App() {
           ? [...old.filter((p) => p.sessionId !== player.sessionId), player]
           : old.filter((p) => p.sessionId !== player.sessionId));
       },
+      onPlayerLocation: (id, position) => {
+        setCityPlayers((old) => old.map((p) => p.sessionId === id ? { ...p, position } : p));
+      },
       onDirectMessage: (message) => communicationsRef.current?.receiveMessage(message),
       onCallSignal: (signal) => communicationsRef.current?.receiveSignal(signal),
       onChatHistory: (messages) => setChatMessages(messages),
@@ -349,6 +353,7 @@ export function App() {
     setInWorld(false);
     await gameRef.current?.leaveWorld();
     setChatMessages([]);
+    setWaypoint(null);
   };
 
   const toggleMute = () => {
@@ -375,6 +380,16 @@ export function App() {
   );
 
   const hitActive = performance.now() - telemetry.hitMarkerAt < 180;
+  const trackedPlayer = waypoint?.playerId ? cityPlayers.find((p) => p.sessionId === waypoint.playerId) : undefined;
+  const trackedPosition = trackedPlayer?.position ?? waypoint?.position;
+  const trackedDistance = trackedPosition
+    ? Math.round(Math.hypot(trackedPosition.x - telemetry.position.x, trackedPosition.z - telemetry.position.z))
+    : 0;
+  const trackedDirection = trackedPosition
+    ? ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][
+      (Math.round(Math.atan2(trackedPosition.x - telemetry.position.x, telemetry.position.z - trackedPosition.z) / (Math.PI / 4)) + 8) % 8
+    ]
+    : "";
 
   return (
     <div className="lv-root">
@@ -618,7 +633,13 @@ export function App() {
           </div>
 
           {/* Live Minimap Radar */}
-          <Minimap position={telemetry.position} heading={telemetry.heading} blips={telemetry.blips} zone={telemetry.zone} />
+          <Minimap position={telemetry.position} heading={telemetry.heading} blips={telemetry.blips} zone={telemetry.zone} waypoint={trackedPosition} />
+          {waypoint && trackedPosition && <div className="lv-tracking-card lv-hud-interactive">
+            <strong>📍 {waypoint.name}</strong>
+            <span>{trackedDistance} m {trackedDirection} · X {Math.round(trackedPosition.x)} · Z {Math.round(trackedPosition.z)}
+              {waypoint.playerId && !trackedPlayer ? " · Last known" : ""}</span>
+            <button onClick={() => setWaypoint(null)}>Stop tracking</button>
+          </div>}
 
           {/* Crosshair when on foot with a weapon */}
           {!telemetry.vehicle && telemetry.weapon !== "none" && (
@@ -650,13 +671,17 @@ export function App() {
           )}
 
           {/* Bottom-left Chat */}
-          {status.connected && <PlayerCommunications
+          <PlayerCommunications
             ref={communicationsRef}
             players={cityPlayers}
+            connected={status.connected}
             localId={localPlayerId}
+            position={telemetry.position}
+            onTrack={setWaypoint}
+            onShareLocation={(to) => gameRef.current?.shareLocation(to)}
             sendMessage={(to, text) => gameRef.current?.sendDirect(to, text)}
             sendSignal={(signal) => gameRef.current?.sendCallSignal(signal)}
-          />}
+          />
           <ChatPanel
             messages={chatMessages}
             localId={localPlayerId}

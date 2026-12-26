@@ -155,18 +155,20 @@ export class CityRoom extends Room<CityState> {
   }
 
   private registerMessageHandlers(): void {
-    this.onMessage<{ to: string; text: string }>(MSG_TYPES.DIRECT_MESSAGE, (client, payload) => {
+    this.onMessage<{ to: string; text?: string; shareLocation?: boolean }>(MSG_TYPES.DIRECT_MESSAGE, (client, payload) => {
       const sender = this.state.players.get(client.sessionId);
       const target = typeof payload?.to === "string"
         ? this.clients.find((c) => c.sessionId === payload.to && c.sessionId !== client.sessionId)
         : undefined;
-      const text = typeof payload?.text === "string" ? sanitizeChatText(payload.text).slice(0, 180) : "";
+      const text = payload?.shareLocation === true ? "Shared a game location." :
+        typeof payload?.text === "string" ? sanitizeChatText(payload.text).slice(0, 180) : "";
       const now = Date.now();
       if (!sender || !target || !text || now - (this.lastDirectAt.get(client.sessionId) ?? 0) < 400) return;
       this.lastDirectAt.set(client.sessionId, now);
       const message: DirectMessage = {
         id: makeId("dm"), senderId: client.sessionId, recipientId: target.sessionId,
         senderName: sender.name, text, timestamp: now,
+        ...(payload.shareLocation === true ? { location: { x: sender.x, z: sender.z } } : {}),
       };
       target.send(MSG_TYPES.DIRECT_MESSAGE, message);
       client.send(MSG_TYPES.DIRECT_MESSAGE, message);

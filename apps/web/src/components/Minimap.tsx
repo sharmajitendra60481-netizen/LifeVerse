@@ -13,6 +13,7 @@ interface MinimapProps {
   heading: number;
   blips: MinimapBlip[];
   zone: string;
+  waypoint?: { x: number; z: number };
 }
 
 const SIZE = 152;
@@ -111,7 +112,7 @@ function getTerrainBaseCanvas(): HTMLCanvasElement {
   return c;
 }
 
-export function Minimap({ position, heading, blips, zone }: MinimapProps) {
+export function Minimap({ position, heading, blips, zone, waypoint }: MinimapProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -191,6 +192,20 @@ export function Minimap({ position, heading, blips, zone }: MinimapProps) {
       }
     }
 
+    if (waypoint) {
+      const wx = toPx(waypoint.x);
+      const wy = toPy(waypoint.z);
+      ctx.strokeStyle = "#F472B6";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(wx, wy, 5, 0, Math.PI * 2);
+      ctx.moveTo(wx - 7, wy);
+      ctx.lineTo(wx + 7, wy);
+      ctx.moveTo(wx, wy - 7);
+      ctx.lineTo(wx, wy + 7);
+      ctx.stroke();
+    }
+
     // Local player arrow
     const px = toPx(position.x);
     const py = toPy(position.z);
@@ -209,7 +224,7 @@ export function Minimap({ position, heading, blips, zone }: MinimapProps) {
     ctx.fill();
     ctx.stroke();
     ctx.restore();
-  }, [position, heading, blips]);
+  }, [position, heading, blips, waypoint]);
 
   return (
     <div className="lv-minimap-card">

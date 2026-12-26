@@ -1,8 +1,9 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type FormEvent } from "react";
-import { MessageCircle, Mic, MicOff, Phone, PhoneOff, Send, Video, VideoOff, X } from "lucide-react";
+import { MapPin, MessageCircle, Mic, MicOff, Phone, PhoneOff, Send, Video, VideoOff, X } from "lucide-react";
 import type { CallSignal, DirectMessage, ReceivedCallSignal } from "@lifeverse/shared-types";
 
-export interface CityPlayer { sessionId: string; name: string }
+export interface CityPlayer { sessionId: string; name: string; position: { x: number; z: number } }
+export interface PlayerWaypoint { name: string; position: { x: number; z: number }; playerId?: string }
 export interface CommunicationsHandle {
   receiveMessage: (message: DirectMessage) => void;
   receiveSignal: (signal: ReceivedCallSignal) => void;
@@ -10,7 +11,11 @@ export interface CommunicationsHandle {
 }
 interface Props {
   players: CityPlayer[];
+  connected: boolean;
   localId: string;
+  position: { x: number; z: number };
+  onTrack: (waypoint: PlayerWaypoint) => void;
+  onShareLocation: (to: string) => void;
   sendMessage: (to: string, text: string) => void;
   sendSignal: (signal: CallSignal) => void;
 }
@@ -49,10 +54,11 @@ function iceServers(): RTCIceServer[] {
 }
 
 export const PlayerCommunications = forwardRef<CommunicationsHandle, Props>(function PlayerCommunications(
-  { players, localId, sendMessage, sendSignal }, ref
+  { players, connected, localId, position, onTrack, onShareLocation, sendMessage, sendSignal }, ref
 ) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState("");
+  const [search, setSearch] = useState("");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [unread, setUnread] = useState<Record<string, DirectMessage>>({});
@@ -60,6 +66,8 @@ export const PlayerCommunications = forwardRef<CommunicationsHandle, Props>(func
   const [phase, setPhase] = useState<CallPhase | null>(null);
   const [peerName, setPeerName] = useState("");
   const [error, setError] = useState("");
+  const [locationMode, setLocationMode] = useState(false);
+  const [locationStatus, setLocationStatus] = useState("");
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
   const session = useRef<Session | null>(null);
@@ -189,6 +197,10 @@ export const PlayerCommunications = forwardRef<CommunicationsHandle, Props>(func
     },
     receiveMessage(message) {
       setMessages((old) => [...old.slice(-199), message]);
+      if (message.senderId === localId && message.location) {
+        setLocationStatus("Location shared successfully.");
+        setLocationMode(false);
+      }
       if (message.senderId !== localId) {
         setUnread((old) => ({ ...old, [message.senderId]: message }));
       }
@@ -290,12 +302,21 @@ export const PlayerCommunications = forwardRef<CommunicationsHandle, Props>(func
         <span>{message.text}</span>
         <div className="lv-call-actions">
           <button onClick={() => replyTo(message.senderId)}>Reply</button>
+          {message.location && <button onClick={() => {
+            onTrack({ name: `${message.senderName}'s shared location`, position: message.location! });
+            setUnread((old) => { const next = { ...old }; delete next[message.senderId]; return next; });
+          }}><MapPin size={15} /> View location</button>}
           <button aria-label="Dismiss message notification" onClick={() => setUnread((old) => {
             const next = { ...old }; delete next[message.senderId]; return next;
           })}><X size={15} /></button>
         </div>
       </div>)}
-      <button className="lv-comms-toggle" onClick={() => setOpen(phase ? true : !open)}><Video size={17} /> Players & calls</button>
+      <div className="lv-comms-buttons">
+        <button className="lv-comms-toggle" onClick={() => setOpen(phase ? true : !open)}><Video size={17} /> Players & calls</button>
+        <button onClick={() => { setOpen(true); setLocationMode(true); setLocationStatus(""); }}>
+          <MapPin size={17} /> Share location
+        </button>
+      </div>
       {open && <section className="lv-comms-panel">
         <header><strong>Player communications</strong><button aria-label="Close panel" disabled={!!phase} onClick={() => setOpen(false)}><X size={17} /></button></header>
         {phase && <div className="lv-call-area">
@@ -318,16 +339,37 @@ export const PlayerCommunications = forwardRef<CommunicationsHandle, Props>(func
             {phase !== "ringing" && <button className="lv-call-end" onClick={() => cleanup(true)}><PhoneOff size={15} /> End</button>}
           </div>
         </div>}
+        {locationMode && <strong>Share your game location with a player</strong>}
+        {!connected && <p role="status">Join multiplayer to share your location.</p>}
         <label>Players in this city
+          <input placeholder="Find a player by name" value={search} onChange={(e) => setSearch(e.target.value)} />
           <select value={selected} onChange={(e) => setSelected(e.target.value)}>
             <option value="">Choose a player</option>
-            {players.map((p) => <option key={p.sessionId} value={p.sessionId}>{p.name}</option>)}
+            {players.filter((p) => p.sessionId === selected || p.name.toLowerCase().includes(search.toLowerCase())).map((p) =>
+              <option key={p.sessionId} value={p.sessionId}>{p.name} · {Math.round(Math.hypot(p.position.x - position.x, p.position.z - position.z))} m</option>)}
           </select>
         </label>
+        <button disabled={!connected || !players.some((p) => p.sessionId === selected)} onClick={() => {
+          setLocationStatus("Sending location…");
+          onShareLocation(selected);
+        }}><MapPin size={15} /> Share my location</button>
+        {locationMode && connected && !players.length && <small>Another player must join this room first.</small>}
+        {locationStatus && <p role="status">{locationStatus}</p>}
         {selected && players.some((p) => p.sessionId === selected) && <>
+          <div className="lv-call-actions">
+            <button onClick={() => {
+              const player = players.find((p) => p.sessionId === selected);
+              if (player) {
+                onTrack({ name: player.name, position: player.position, playerId: player.sessionId });
+                if (!phase) setOpen(false);
+              }
+            }}><MapPin size={15} /> Track player</button>
+          </div>
           <button disabled={!!phase} onClick={() => void startCall()}><Video size={15} /> Video call</button>
           <div className="lv-direct-list" ref={listRef}>
-            {thread.length ? thread.map((m) => <p key={m.id}><b>{m.senderId === selected ? m.senderName : "You"}:</b> {m.text}</p>) : <p><MessageCircle size={14} /> No private messages yet.</p>}
+            {thread.length ? thread.map((m) => <p key={m.id}><b>{m.senderId === selected ? m.senderName : "You"}:</b> {m.text}
+              {m.location && <button onClick={() => onTrack({ name: `${m.senderName}'s shared location`, position: m.location! })}><MapPin size={14} /> View location</button>}
+            </p>) : <p><MessageCircle size={14} /> No private messages yet.</p>}
           </div>
           <form onSubmit={submit}><input ref={replyInput} placeholder={`Message ${players.find((p) => p.sessionId === selected)?.name ?? "player"}…`} maxLength={180} value={drafts[selected] ?? ""} onChange={(e) => {
             const value = e.target.value;

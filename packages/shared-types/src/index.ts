@@ -120,6 +120,7 @@ export interface DirectMessage {
   senderName: string;
   text: string;
   timestamp: number;
+  location?: { x: number; z: number };
 }
 
 export interface CallSignal {
